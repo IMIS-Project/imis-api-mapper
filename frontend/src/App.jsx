@@ -22,6 +22,7 @@ const EditMappingPage = lazy(() => import("./pages/EditMappingPage"));
 const GatewayPage = lazy(() => import("./pages/GatewayPage"));
 const BankApiPage = lazy(() => import("./pages/BankApiPage"));
 const LogsPage = lazy(() => import("./pages/LogsPage"));
+const PartnerLogsPage = lazy(() => import("./pages/PartnerLogsPage"));
 const CronJobsPage = lazy(() => import("./pages/CronJobsPage"));
 const ExportImportPage = lazy(() => import("./pages/ExportImportPage"));
 const WorkflowsPage = lazy(() => import("./pages/WorkflowsPage"));
@@ -125,6 +126,7 @@ export default function App() {
 							<Route path="/gateway" element={<GatewayPage />} />
 						<Route path="/bank-apis" element={<BankApiPage />} />
 							<Route path="/logs" element={<LogsPage />} />
+							<Route path="/partner-logs" element={<PartnerLogsPage />} />
 							<Route path="/scheduled-jobs" element={<CronJobsPage />} />
 							<Route path="/workflows" element={<WorkflowsPage />} />
 							<Route path="/workflows/:id" element={<WorkflowBuilderPage />} />

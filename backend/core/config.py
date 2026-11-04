@@ -98,6 +98,13 @@ class Settings(BaseSettings):
 
     AUDIT_MONGO_MIRROR: bool | None = None
 
+    # Partner API logs (MongoDB)
+    PARTNER_MONGO_ENABLED: bool = True
+    PARTNER_MONGO_URI: str = "mongodb://localhost:27017/"
+    PARTNER_MONGO_DB_NAME: str = "partner_logs_db"
+    PARTNER_MONGO_COLLECTION: str = "partner_api_logs"
+    PARTNER_MONGO_TIMEOUT_MS: int = Field(default=2000, gt=0)
+
     APP_ROOT_PATH: str = ""
 
     # Public base URL of this mapper deployment (scheme + host, optionally a

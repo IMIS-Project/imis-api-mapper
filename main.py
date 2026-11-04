@@ -37,6 +37,7 @@ from backend.api.scheduled_jobs_router import router as scheduled_jobs_router
 from backend.api.webhook_router import router as webhook_router
 from backend.api.env_vars_router import router as env_vars_router
 from backend.api.workflows_router import router as workflows_router
+from backend.api.partner_logs_router import router as partner_logs_router
 
 from backend.middleware.rate_limit import RateLimitMiddleware
 
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
     app.include_router(webhook_router, prefix="/api")
     app.include_router(env_vars_router, prefix="/api")
     app.include_router(workflows_router, prefix="/api")
+    app.include_router(partner_logs_router, prefix="/api")
     app.include_router(workflows_router)
 
     @app.get("/", tags=["meta"])
