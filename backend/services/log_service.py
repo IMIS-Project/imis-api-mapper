@@ -196,26 +196,38 @@ async def list_logs(
         term = str(search).strip()
         term_lower = term.lower()
         missing = schema_probe.missing
-        search_clauses = [
-            cast(ApiCallLog.id, String).contains(term),
-            func.lower(func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH)).contains(
-                term_lower
-            ),
-            func.lower(_external_url_expr()).contains(term_lower),
-            func.lower(func.coalesce(ApiEndpoint.method, _DEFAULT_METHOD)).contains(
-                term_lower
-            ),
-            func.lower(func.coalesce(ApiCallLog.status, "")).contains(term_lower),
+
+        # Pre-resolve matching endpoints first (api_endpoint is tiny) so we
+        # avoid full-table LEFT JOIN + LIKE/LOWER scans over api_call_log.
+        ep_clauses = [
+            func.lower(ApiEndpoint.source_api_url).contains(term_lower),
+            func.lower(ApiEndpoint.target_api_url).contains(term_lower),
+            func.lower(func.coalesce(ApiEndpoint.method, "")).contains(term_lower),
             func.lower(func.coalesce(ApiEndpoint.endpoint_code, "")).contains(
                 term_lower
             ),
         ]
-        if "error_message" not in missing:
-            search_clauses.append(
-                func.lower(func.coalesce(ApiCallLog.error_message, "")).contains(
-                    term_lower
-                )
-            )
+        if term_lower in _DEFAULT_EXTERNAL_URL.lower():
+            ep_clauses.append(ApiEndpoint.target_api_url.like("Workflow:%"))
+
+        ep_stmt = select(ApiEndpoint.id).where(or_(*ep_clauses))
+        ep_res = await db.execute(ep_stmt)
+        matching_endpoint_ids = list(ep_res.scalars().all())
+
+        search_clauses = []
+        if matching_endpoint_ids:
+            search_clauses.append(ApiCallLog.endpoint_id.in_(matching_endpoint_ids))
+
+        if (
+            term_lower in _DEFAULT_PATH.lower()
+            or term_lower in _DEFAULT_EXTERNAL_URL.lower()
+            or term_lower in _DEFAULT_METHOD.lower()
+        ):
+            search_clauses.append(ApiCallLog.endpoint_id.is_(None))
+
+        if any(term_lower in s.lower() for s in _VALID_STATUS):
+            search_clauses.append(ApiCallLog.status.contains(term))
+
         if term.isdigit():
             num = int(term)
             search_clauses.append(ApiCallLog.id == num)
@@ -223,6 +235,10 @@ async def list_logs(
                 search_clauses.append(ApiCallLog.upstream_status_code == num)
             if "client_status_code" not in missing:
                 search_clauses.append(ApiCallLog.client_status_code == num)
+
+        if not search_clauses:
+            return 0, [], max(1, int(page)), max(1, min(int(per_page), _MAX_PER_PAGE))
+
         conditions.append(or_(*search_clauses))
 
     start = _as_datetime(date_from)
