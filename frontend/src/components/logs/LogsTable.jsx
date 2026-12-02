@@ -94,6 +94,7 @@ function sortValue(row, key) {
 			return row.total_time_ms ?? -1;
 		case "method":
 		case "path":
+		case "external_request_url":
 		case "status":
 		case "request_id":
 			return String(row[key] || "").toLowerCase();
@@ -103,36 +104,42 @@ function sortValue(row, key) {
 }
 
 const COLUMNS = [
-	{
-		key: "created_at",
-		label: "Timestamp",
-		sortable: true,
-		sx: { minWidth: 118 },
-	},
 	{ key: "request_id", label: "Request ID", sortable: true, hiddenBelow: "md" },
-	{ key: "method", label: "Method", sortable: true, align: "center" },
 	{ key: "path", label: "Path", sortable: true, hiddenBelow: "sm" },
+	{ key: "method", label: "Method", sortable: true, align: "center" },
+	{
+		key: "external_request_url",
+		label: "External URL",
+		sortable: true,
+		hiddenBelow: "lg",
+	},
 	{ key: "status", label: "Status", sortable: true },
 	{
 		key: "external_status_code",
-		label: "Code",
+		label: "Status Code",
 		sortable: true,
 		align: "center",
 		hiddenBelow: "sm",
 	},
 	{
 		key: "total_time_ms",
-		label: "Time",
+		label: "Response Time",
 		sortable: true,
 		align: "right",
 		hiddenBelow: "sm",
 	},
 	{
+		key: "created_at",
+		label: "Timestamp",
+		sortable: true,
+		sx: { minWidth: 118 },
+	},
+	{
 		key: "actions",
-		label: "",
+		label: "Actions",
 		sortable: false,
 		align: "right",
-		sx: { width: 52 },
+		sx: { width: 72 },
 	},
 ];
 
@@ -147,13 +154,17 @@ export default function LogsTable({
 	refreshing = false,
 	expandedId = null,
 	onToggleExpand,
+	sort: controlledSort,
+	onSortChange,
 }) {
 	const theme = useTheme();
 	const isDark = theme.palette.mode === "dark";
 	const { showSnackbar } = useSnackbar();
-	const [sort, setSort] = useState({ key: "created_at", dir: "desc" });
+	const [localSort, setLocalSort] = useState({ key: "created_at", dir: "desc" });
+	const sort = controlledSort || localSort;
 
 	const rows = useMemo(() => {
+		if (onSortChange) return logs;
 		const sorted = [...logs];
 		sorted.sort((a, b) => {
 			const left = sortValue(a, sort.key);
@@ -165,10 +176,14 @@ export default function LogsTable({
 			return sort.dir === "asc" ? cmp : -cmp;
 		});
 		return sorted;
-	}, [logs, sort]);
+	}, [logs, sort, onSortChange]);
 
 	const handleSort = (key) => {
-		setSort((prev) =>
+		if (onSortChange) {
+			onSortChange(key);
+			return;
+		}
+		setLocalSort((prev) =>
 			prev.key === key
 				? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
 				: { key, dir: "asc" },
@@ -261,18 +276,17 @@ export default function LogsTable({
 					{loading &&
 						Array.from({ length: SKELETON_ROWS }).map((_, index) => (
 							<TableRow key={`skeleton-${index}`}>
-								<TableCell sx={bodyCellSx}>
-									<Skeleton variant="text" width={104} height={20} />
-									<Skeleton variant="text" width={64} height={14} />
-								</TableCell>
 								<TableCell sx={{ ...bodyCellSx, ...hiddenSx("md") }}>
 									<Skeleton variant="text" width={72} height={18} />
+								</TableCell>
+								<TableCell sx={{ ...bodyCellSx, ...hiddenSx("sm") }}>
+									<Skeleton variant="text" width="82%" height={18} />
 								</TableCell>
 								<TableCell align="center" sx={bodyCellSx}>
 									<Skeleton variant="rounded" width={52} height={22} />
 								</TableCell>
-								<TableCell sx={{ ...bodyCellSx, ...hiddenSx("sm") }}>
-									<Skeleton variant="text" width="82%" height={18} />
+								<TableCell sx={{ ...bodyCellSx, ...hiddenSx("lg") }}>
+									<Skeleton variant="text" width="85%" height={18} />
 								</TableCell>
 								<TableCell sx={bodyCellSx}>
 									<Skeleton variant="rounded" width={78} height={22} />
@@ -298,6 +312,10 @@ export default function LogsTable({
 										height={18}
 										sx={{ ml: "auto" }}
 									/>
+								</TableCell>
+								<TableCell sx={bodyCellSx}>
+									<Skeleton variant="text" width={104} height={20} />
+									<Skeleton variant="text" width={64} height={14} />
 								</TableCell>
 								<TableCell align="right" sx={bodyCellSx}>
 									<Skeleton
@@ -386,30 +404,6 @@ export default function LogsTable({
 											},
 										}}
 									>
-										<TableCell sx={bodyCellSx}>
-											<Typography
-												sx={{
-													fontFamily: theme.typography.fontFamilyCode,
-													fontSize: "0.72rem",
-													fontWeight: 600,
-													lineHeight: 1.35,
-													color: "text.primary",
-												}}
-											>
-												{stamp.time}
-											</Typography>
-											<Typography
-												sx={{
-													fontFamily: theme.typography.fontFamilyCode,
-													fontSize: "0.62rem",
-													lineHeight: 1.35,
-													color: "text.disabled",
-												}}
-											>
-												{stamp.date}
-											</Typography>
-										</TableCell>
-
 										<TableCell sx={{ ...bodyCellSx, ...hiddenSx("md") }}>
 											<Box
 												sx={{
@@ -447,10 +441,6 @@ export default function LogsTable({
 											</Box>
 										</TableCell>
 
-										<TableCell align="center" sx={bodyCellSx}>
-											<MethodChip method={row.method} />
-										</TableCell>
-
 										<TableCell sx={{ ...bodyCellSx, ...hiddenSx("sm") }}>
 											<Tooltip
 												title={row.path || ""}
@@ -465,10 +455,36 @@ export default function LogsTable({
 														overflow: "hidden",
 														textOverflow: "ellipsis",
 														whiteSpace: "nowrap",
-														maxWidth: { sm: 200, lg: 320 },
+														maxWidth: { sm: 180, lg: 260 },
 													}}
 												>
 													{row.path || "—"}
+												</Typography>
+											</Tooltip>
+										</TableCell>
+
+										<TableCell align="center" sx={bodyCellSx}>
+											<MethodChip method={row.method} />
+										</TableCell>
+
+										<TableCell sx={{ ...bodyCellSx, ...hiddenSx("lg") }}>
+											<Tooltip
+												title={row.external_request_url || ""}
+												arrow
+												placement="top-start"
+											>
+												<Typography
+													sx={{
+														fontFamily: theme.typography.fontFamilyCode,
+														fontSize: "0.72rem",
+														color: "text.secondary",
+														overflow: "hidden",
+														textOverflow: "ellipsis",
+														whiteSpace: "nowrap",
+														maxWidth: { lg: 240, xl: 320 },
+													}}
+												>
+													{row.external_request_url || "—"}
 												</Typography>
 											</Tooltip>
 										</TableCell>
@@ -516,6 +532,30 @@ export default function LogsTable({
 												row.total_time_ms === undefined
 													? "—"
 													: `${Number(row.total_time_ms).toLocaleString("en-US")} ms`}
+											</Typography>
+										</TableCell>
+
+										<TableCell sx={bodyCellSx}>
+											<Typography
+												sx={{
+													fontFamily: theme.typography.fontFamilyCode,
+													fontSize: "0.72rem",
+													fontWeight: 600,
+													lineHeight: 1.35,
+													color: "text.primary",
+												}}
+											>
+												{stamp.time}
+											</Typography>
+											<Typography
+												sx={{
+													fontFamily: theme.typography.fontFamilyCode,
+													fontSize: "0.62rem",
+													lineHeight: 1.35,
+													color: "text.disabled",
+												}}
+											>
+												{stamp.date}
 											</Typography>
 										</TableCell>
 

@@ -15,6 +15,11 @@ export const getLogs = async (params = {}) => {
   const {
     endpoint_id,
     status,
+    method,
+    search,
+    path,
+    sort_by,
+    sort_dir,
     page,
     per_page,
     date_from,
@@ -29,6 +34,11 @@ export const getLogs = async (params = {}) => {
         ? { endpoint_id }
         : {}),
       ...(status ? { status } : {}),
+      ...(method ? { method } : {}),
+      ...(search ? { search } : {}),
+      ...(path ? { path } : {}),
+      ...(sort_by ? { sort_by } : {}),
+      ...(sort_dir ? { sort_dir } : {}),
       ...(page ? { page } : {}),
       ...(per_page ? { per_page } : {}),
       ...(date_from ? { date_from } : {}),

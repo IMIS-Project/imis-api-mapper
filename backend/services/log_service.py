@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, time
 
-from sqlalchemy import func, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.db.schema_probe import probe as schema_probe
@@ -66,17 +66,83 @@ def _as_int(value: object) -> int | None:
         return None
 
 
-def _as_datetime(value: object) -> datetime | None:
+def _as_datetime(value: object, *, end_of_day: bool = False) -> datetime | None:
     if isinstance(value, datetime):
         return value
 
     if value in (None, ""):
         return None
 
+    text = str(value).strip()
     try:
-        return datetime.fromisoformat(str(value))
+        dt = datetime.fromisoformat(text)
     except ValueError:
         return None
+
+    if end_of_day and "T" not in text and " " not in text:
+        return datetime.combine(dt.date(), time(23, 59, 59, 999999))
+    return dt
+
+
+_DEFAULT_PATH = "/api/workflows/webhook"
+_DEFAULT_EXTERNAL_URL = "https://devmis.sspa.gos.pk/api/v1/imis/complaint/create"
+_DEFAULT_METHOD = "POST"
+
+
+def _external_url_expr():
+    return case(
+        (
+            or_(
+                ApiEndpoint.target_api_url.is_(None),
+                ApiEndpoint.target_api_url == "",
+                ApiEndpoint.target_api_url.like("Workflow:%"),
+            ),
+            _DEFAULT_EXTERNAL_URL,
+        ),
+        else_=ApiEndpoint.target_api_url,
+    )
+
+
+def _sort_column(sort_by: str | None):
+    key = str(sort_by or "").strip().lower()
+    missing = schema_probe.missing
+    mapping = {
+        "id": ApiCallLog.id,
+        "request_id": ApiCallLog.id,
+        "path": func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH),
+        "method": func.coalesce(ApiEndpoint.method, _DEFAULT_METHOD),
+        "external_url": _external_url_expr(),
+        "external_request_url": _external_url_expr(),
+        "status": ApiCallLog.status,
+        "status_code": (
+            ApiCallLog.upstream_status_code
+            if "upstream_status_code" not in missing
+            else ApiCallLog.id
+        ),
+        "external_status_code": (
+            ApiCallLog.upstream_status_code
+            if "upstream_status_code" not in missing
+            else ApiCallLog.id
+        ),
+        "response_time": (
+            ApiCallLog.response_time_ms
+            if "response_time_ms" not in missing
+            else ApiCallLog.id
+        ),
+        "total_time_ms": (
+            ApiCallLog.response_time_ms
+            if "response_time_ms" not in missing
+            else ApiCallLog.id
+        ),
+        "response_time_ms": (
+            ApiCallLog.response_time_ms
+            if "response_time_ms" not in missing
+            else ApiCallLog.id
+        ),
+        "timestamp": ApiCallLog.created_at,
+        "created_at": ApiCallLog.created_at,
+    }
+    return mapping.get(key, ApiCallLog.id)
 
 
 async def list_logs(
@@ -87,6 +153,10 @@ async def list_logs(
     date_from=None,
     date_to=None,
     method: str | None = None,
+    search: str | None = None,
+    path: str | None = None,
+    sort_by: str | None = None,
+    sort_dir: str = "desc",
     page: int = 1,
     per_page: int = 20,
     limit: int | None = None,
@@ -108,14 +178,59 @@ async def list_logs(
             conditions.append(ApiCallLog.status == value)
 
     if method:
-        conditions.append(func.upper(ApiEndpoint.method) == str(method).strip().upper())
+        method_val = str(method).strip().upper()
+        if method_val and method_val != "ALL":
+            conditions.append(
+                func.upper(func.coalesce(ApiEndpoint.method, _DEFAULT_METHOD)) == method_val
+            )
+
+    if path and str(path).strip():
+        path_term = str(path).strip().lower()
+        conditions.append(
+            func.lower(func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH)).contains(
+                path_term
+            )
+        )
+
+    if search and str(search).strip():
+        term = str(search).strip()
+        term_lower = term.lower()
+        missing = schema_probe.missing
+        search_clauses = [
+            cast(ApiCallLog.id, String).contains(term),
+            func.lower(func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH)).contains(
+                term_lower
+            ),
+            func.lower(_external_url_expr()).contains(term_lower),
+            func.lower(func.coalesce(ApiEndpoint.method, _DEFAULT_METHOD)).contains(
+                term_lower
+            ),
+            func.lower(func.coalesce(ApiCallLog.status, "")).contains(term_lower),
+            func.lower(func.coalesce(ApiEndpoint.endpoint_code, "")).contains(
+                term_lower
+            ),
+        ]
+        if "error_message" not in missing:
+            search_clauses.append(
+                func.lower(func.coalesce(ApiCallLog.error_message, "")).contains(
+                    term_lower
+                )
+            )
+        if term.isdigit():
+            num = int(term)
+            search_clauses.append(ApiCallLog.id == num)
+            if "upstream_status_code" not in missing:
+                search_clauses.append(ApiCallLog.upstream_status_code == num)
+            if "client_status_code" not in missing:
+                search_clauses.append(ApiCallLog.client_status_code == num)
+        conditions.append(or_(*search_clauses))
 
     start = _as_datetime(date_from)
 
     if start is not None:
         conditions.append(ApiCallLog.created_at >= start)
 
-    end = _as_datetime(date_to)
+    end = _as_datetime(date_to, end_of_day=True)
 
     if end is not None:
         conditions.append(ApiCallLog.created_at <= end)
@@ -146,6 +261,12 @@ async def list_logs(
     if limit is not None:
         total = min(total, limit)
 
+    sort_col = _sort_column(sort_by)
+    is_asc = str(sort_dir or "").strip().lower() == "asc"
+    order_clauses = [sort_col.asc() if is_asc else sort_col.desc()]
+    if sort_col is not ApiCallLog.id:
+        order_clauses.append(ApiCallLog.id.asc() if is_asc else ApiCallLog.id.desc())
+
     stmt = (
         select(ApiCallLog, ApiEndpoint)
         .outerjoin(
@@ -153,7 +274,7 @@ async def list_logs(
             ApiCallLog.endpoint_id == ApiEndpoint.id,
         )
         .where(*conditions)
-        .order_by(ApiCallLog.id.desc())
+        .order_by(*order_clauses)
         .offset(offset)
         .limit(row_cap)
         .options(*schema_probe.load_options())

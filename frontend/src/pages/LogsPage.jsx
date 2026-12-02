@@ -36,7 +36,7 @@ const EMPTY_FILTERS = {
 	endpoint_id: "",
 	status: "",
 	method: "",
-	path: "",
+	search: "",
 	date_from: "",
 	date_to: "",
 };
@@ -52,6 +52,7 @@ export default function LogsPage() {
 
 	const [draft, setDraft] = useState(EMPTY_FILTERS);
 	const [applied, setApplied] = useState(EMPTY_FILTERS);
+	const [sort, setSort] = useState({ key: "created_at", dir: "desc" });
 	const [page, setPage] = useState(1);
 	const [perPage, setPerPage] = useState(25);
 	const [autoRefresh, setAutoRefresh] = useState(false);
@@ -77,15 +78,20 @@ export default function LogsPage() {
 	}, [endpointsQuery.data]);
 
 	const requestParams = useMemo(() => {
-		const params = { page, per_page: perPage };
+		const params = {
+			page,
+			per_page: perPage,
+			sort_by: sort.key,
+			sort_dir: sort.dir,
+		};
 		if (applied.endpoint_id) params.endpoint_id = applied.endpoint_id;
 		if (applied.status) params.status = applied.status;
 		if (applied.method) params.method = applied.method;
-		if (applied.path) params.path = applied.path;
+		if (applied.search) params.search = applied.search;
 		if (applied.date_from) params.date_from = `${applied.date_from}T00:00:00`;
 		if (applied.date_to) params.date_to = `${applied.date_to}T23:59:59`;
 		return params;
-	}, [applied, page, perPage]);
+	}, [applied, page, perPage, sort]);
 
 	const logsQuery = useApiQuery(
 		["call-logs", requestParams],
@@ -117,7 +123,17 @@ export default function LogsPage() {
 			showSnackbar("The “From” date must be before the “To” date.", "warning");
 			return;
 		}
-		setApplied({ ...draft, path: draft.path.trim() });
+		setApplied({ ...draft, search: draft.search.trim() });
+		setPage(1);
+		setExpandedId(null);
+	};
+
+	const handleSortChange = (key) => {
+		setSort((prev) =>
+			prev.key === key
+				? { key, dir: prev.dir === "asc" ? "desc" : "asc" }
+				: { key, dir: "asc" },
+		);
 		setPage(1);
 		setExpandedId(null);
 	};
@@ -424,11 +440,11 @@ export default function LogsPage() {
 
 					<TextField
 						size="small"
-						label="Search by path"
-						placeholder="/orders/create"
+						label="Search"
+						placeholder="ID, path, external URL, status, code…"
 						sx={fieldSx}
-						value={draft.path}
-						onChange={(event) => updateDraft("path", event.target.value)}
+						value={draft.search}
+						onChange={(event) => updateDraft("search", event.target.value)}
 						onKeyDown={(event) => {
 							if (event.key === "Enter") applyFilters();
 						}}
@@ -537,6 +553,8 @@ export default function LogsPage() {
 					refreshing={isRefreshing}
 					expandedId={expandedId}
 					onToggleExpand={toggleExpand}
+					sort={sort}
+					onSortChange={handleSortChange}
 				/>
 
 				<TablePagination
