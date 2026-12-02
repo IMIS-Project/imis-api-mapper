@@ -68,7 +68,8 @@ async def list_call_logs(
     search: str | None = Query(default=None),
     path: str | None = Query(default=None),
     sort_by: str | None = Query(default=None),
-    sort_dir: str = Query(default="desc"),
+    sort_dir: str | None = Query(default=None),
+    sort_order: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1, le=200),
     limit: int | None = Query(
@@ -95,7 +96,7 @@ async def list_call_logs(
         search=search,
         path=path,
         sort_by=sort_by,
-        sort_dir=sort_dir,
+        sort_dir=sort_order or sort_dir or "desc",
         page=page,
         per_page=per_page,
         limit=limit,
