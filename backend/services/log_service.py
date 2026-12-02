@@ -231,10 +231,11 @@ async def list_logs(
         if term.isdigit():
             num = int(term)
             search_clauses.append(ApiCallLog.id == num)
-            if "upstream_status_code" not in missing:
-                search_clauses.append(ApiCallLog.upstream_status_code == num)
-            if "client_status_code" not in missing:
-                search_clauses.append(ApiCallLog.client_status_code == num)
+            if 100 <= num <= 599:
+                if "upstream_status_code" not in missing:
+                    search_clauses.append(ApiCallLog.upstream_status_code == num)
+                if "client_status_code" not in missing:
+                    search_clauses.append(ApiCallLog.client_status_code == num)
 
         if not search_clauses:
             return 0, [], max(1, int(page)), max(1, min(int(per_page), _MAX_PER_PAGE))
