@@ -15,13 +15,19 @@ os.environ.setdefault("AUDIT_MONGO_COLLECTION", "audit_test_collection")
 from backend.services import log_service
 
 
-def _make_mock_db(rows=None, total=0):
+def _make_mock_db(rows=None, total=0, deferred=False):
     db = MagicMock()
     count = Mock()
     count.scalar.return_value = total
     page = Mock()
     page.all.return_value = rows or []
-    results = iter([count, page])
+    if deferred:
+        id_page = Mock()
+        id_page.scalars.return_value.all.return_value = [row[0].id for row in (rows or [])]
+        seq = [count, id_page, page] if rows else [count, id_page]
+    else:
+        seq = [count, page]
+    results = iter(seq)
 
     async def execute(_statement):
         return next(results)
@@ -70,7 +76,7 @@ class CallLogsFilterAndSortTests(unittest.IsolatedAsyncioTestCase):
         ]
         for col in columns:
             for direction in ("asc", "desc"):
-                db = _make_mock_db(rows=[_make_row(1)], total=1)
+                db = _make_mock_db(rows=[_make_row(1)], total=1, deferred=(col != "request_id"))
                 with patch.object(log_service.schema_probe, "ensure", AsyncMock()), \
                      patch.object(log_service.schema_probe, "apply_defaults"), \
                      patch.object(log_service.audit_enrichment, "enrich_rows", return_value={}):
@@ -83,7 +89,7 @@ class CallLogsFilterAndSortTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(items), 1)
 
     async def test_search_filters_with_missing_schema_columns(self):
-        db = _make_mock_db(rows=[_make_row(200)], total=1)
+        db = _make_mock_db(rows=[_make_row(200)], total=1, deferred=False)
         with patch.object(log_service.schema_probe, "ensure", AsyncMock()), \
              patch.object(log_service.schema_probe, "apply_defaults"), \
              patch.object(log_service.audit_enrichment, "enrich_rows", return_value={}), \

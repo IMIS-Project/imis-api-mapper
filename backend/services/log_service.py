@@ -109,10 +109,10 @@ def _sort_column(sort_by: str | None):
     mapping = {
         "id": ApiCallLog.id,
         "request_id": ApiCallLog.id,
-        "path": func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH),
+        "path": func.substr(func.coalesce(ApiEndpoint.source_api_url, _DEFAULT_PATH), 1, 255),
         "method": func.coalesce(ApiEndpoint.method, _DEFAULT_METHOD),
-        "external_url": _external_url_expr(),
-        "external_request_url": _external_url_expr(),
+        "external_url": func.substr(_external_url_expr(), 1, 255),
+        "external_request_url": func.substr(_external_url_expr(), 1, 255),
         "status": ApiCallLog.status,
         "status_code": (
             ApiCallLog.upstream_status_code
@@ -267,22 +267,54 @@ async def list_logs(
     if sort_col is not ApiCallLog.id:
         order_clauses.append(ApiCallLog.id.asc() if is_asc else ApiCallLog.id.desc())
 
-    stmt = (
-        select(ApiCallLog, ApiEndpoint)
-        .outerjoin(
-            ApiEndpoint,
-            ApiCallLog.endpoint_id == ApiEndpoint.id,
+    if sort_col is ApiCallLog.id:
+        stmt = (
+            select(ApiCallLog, ApiEndpoint)
+            .outerjoin(
+                ApiEndpoint,
+                ApiCallLog.endpoint_id == ApiEndpoint.id,
+            )
+            .where(*conditions)
+            .order_by(*order_clauses)
+            .offset(offset)
+            .limit(row_cap)
+            .options(*schema_probe.load_options())
         )
-        .where(*conditions)
-        .order_by(*order_clauses)
-        .offset(offset)
-        .limit(row_cap)
-        .options(*schema_probe.load_options())
-    )
+        result = await db.execute(stmt)
+        rows = result.all()
+    else:
+        # Deferred join: sort and paginate on ApiCallLog.id only so MySQL never
+        # loads large JSON/TEXT payload columns into sort_buffer_size.
+        id_stmt = (
+            select(ApiCallLog.id)
+            .outerjoin(
+                ApiEndpoint,
+                ApiCallLog.endpoint_id == ApiEndpoint.id,
+            )
+            .where(*conditions)
+            .order_by(*order_clauses)
+            .offset(offset)
+            .limit(row_cap)
+        )
+        id_result = await db.execute(id_stmt)
+        page_ids = list(id_result.scalars().all())
 
-    result = await db.execute(stmt)
-
-    rows = result.all()
+        if not page_ids:
+            rows = []
+        else:
+            rows_stmt = (
+                select(ApiCallLog, ApiEndpoint)
+                .outerjoin(
+                    ApiEndpoint,
+                    ApiCallLog.endpoint_id == ApiEndpoint.id,
+                )
+                .where(ApiCallLog.id.in_(page_ids))
+                .options(*schema_probe.load_options())
+            )
+            rows_result = await db.execute(rows_stmt)
+            fetched = rows_result.all()
+            id_order = {log_id: idx for idx, log_id in enumerate(page_ids)}
+            rows = sorted(fetched, key=lambda pair: id_order.get(pair[0].id, 0))
 
     for log, _endpoint in rows:
         schema_probe.apply_defaults(log)
