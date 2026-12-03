@@ -264,6 +264,7 @@ async def seed_default_workflows(db: AsyncSession) -> None:
             is_secret=item["is_secret"],
             category=item["category"],
             description=item["description"],
+            overwrite_existing=False,
         )
 
     # Automatically delete deprecated legacy workflows

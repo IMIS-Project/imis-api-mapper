@@ -74,6 +74,7 @@ async def upsert_variable(
     is_secret: bool = True,
     category: str = "MIS_GRM",
     description: str | None = None,
+    overwrite_existing: bool = True,
 ) -> ApiEnvVariable:
     key_name = key_name.strip().upper()
     stmt = select(ApiEnvVariable).where(ApiEnvVariable.key_name == key_name)
@@ -83,6 +84,8 @@ async def upsert_variable(
     encrypted_val = _encrypt_if_secret(value, is_secret)
 
     if existing:
+        if not overwrite_existing and existing.value is not None and str(existing.value).strip() != "":
+            return existing
         if value != _MASK:
             existing.value = encrypted_val
         existing.is_secret = is_secret
